@@ -9,7 +9,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400..700&family=Ma+Shan+Zheng&family=La+Belle+Aurore&display=swap" rel="stylesheet">
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body, html { width: 100%; height: 100%; overflow: hidden; background-color: #f5f0e6; font-family: 'Caveat', 'La Belle Aurore', 'Ma Shan Zheng', 'Kaiti', 'STKaiti', cursive; }
+        body, html { width: 100%; height: 100%; overflow: hidden; background-color: #f5f0e6; font-family: 'Caveat', 'La Belle Aurore', 'Ma Shan Zheng', 'Kaiti', 'STKaiti', cursive; touch-action: none; }
         
         #config-panel { position: fixed; top: -100px; left: 0; width: 100%; background: rgba(40, 40, 40, 0.95); color: #fff; padding: 15px; transition: top 0.3s; z-index: 100; display: flex; gap: 10px; justify-content: center; align-items: center; }
         #config-panel input, #config-panel button { padding: 8px; border: 1px solid #555; background: #222; color: #fff; border-radius: 4px; }
@@ -89,9 +89,21 @@
         canvas.addEventListener('mousedown', startDraw);
         canvas.addEventListener('mousemove', draw);
         canvas.addEventListener('mouseup', endDraw);
-        canvas.addEventListener('touchstart', startDraw);
-        canvas.addEventListener('touchmove', draw);
-        canvas.addEventListener('touchend', endDraw);
+        // 升级手机端触摸监听，死死锁住页面滚动
+canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault(); 
+    startDraw(e);
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault(); 
+    draw(e);
+}, { passive: false });
+
+canvas.addEventListener('touchend', (e) => {
+    e.preventDefault();
+    endDraw();
+}, { passive: false });
 
         function resetFadeTimer() {
             clearTimeout(fadeTimer);
