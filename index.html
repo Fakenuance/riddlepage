@@ -3,6 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <!-- iPad / iPhone 全屏 App 体验 Meta 标签 -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Riddle Diary">
+    
     <title>Riddle Diary</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -31,8 +36,8 @@
     <div id="config-trigger"></div>
     <div id="config-panel">
         <input type="text" id="apiKey" placeholder="智谱 API Key">
-        <input type="text" id="baseUrl" placeholder="Base URL" value="https://riddlepage.fakenuance.workers.dev/api/paas/v4">
-        <input type="text" id="modelName" placeholder="Model" value="glm-4v-plus">
+        <input type="text" id="baseUrl" placeholder="Base URL">
+        <input type="text" id="modelName" placeholder="Model">
         <button onclick="saveConfig()">保存配置</button>
     </div>
 
@@ -40,6 +45,13 @@
     <div id="text-layer"></div>
 
     <script>
+        // ----------------------------------------
+        // 核心改动：在此处直接锁死你的专属 Worker 地址
+        // 哪怕浏览器缓存了旧链接，也会被这里强行更正
+        // ----------------------------------------
+        const TARGET_WORKER_URL = 'https://riddlepage.fakenuance.workers.dev/api/paas/v4';
+        const TARGET_MODEL_NAME = 'glm-4v-plus';
+
         const canvas = document.getElementById('canvas');
         const ctx = canvas.getContext('2d');
         const textLayer = document.getElementById('text-layer');
@@ -56,9 +68,10 @@
         trigger.addEventListener('mouseenter', () => panel.style.top = '0');
         panel.addEventListener('mouseleave', () => panel.style.top = '-100px');
 
+        // 初始化面板数值
         document.getElementById('apiKey').value = localStorage.getItem('diary_key') || '';
-        if(localStorage.getItem('diary_url')) document.getElementById('baseUrl').value = localStorage.getItem('diary_url');
-        if(localStorage.getItem('diary_model')) document.getElementById('modelName').value = localStorage.getItem('diary_model');
+        document.getElementById('baseUrl').value = localStorage.getItem('diary_url') || TARGET_WORKER_URL;
+        document.getElementById('modelName').value = localStorage.getItem('diary_model') || TARGET_MODEL_NAME;
 
         function saveConfig() {
             localStorage.setItem('diary_key', document.getElementById('apiKey').value);
@@ -89,26 +102,25 @@
         canvas.addEventListener('mousedown', startDraw);
         canvas.addEventListener('mousemove', draw);
         canvas.addEventListener('mouseup', endDraw);
-        // 锁定页面滚动
-canvas.addEventListener('touchstart', (e) => {
-    e.preventDefault(); 
-    startDraw(e);
-}, { passive: false });
+        
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault(); 
+            startDraw(e);
+        }, { passive: false });
 
-canvas.addEventListener('touchmove', (e) => {
-    e.preventDefault(); 
-    draw(e);
-}, { passive: false });
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault(); 
+            draw(e);
+        }, { passive: false });
 
-canvas.addEventListener('touchend', (e) => {
-    e.preventDefault();
-    endDraw();
-}, { passive: false });
+        canvas.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            endDraw();
+        }, { passive: false });
 
         function resetFadeTimer() {
             clearTimeout(fadeTimer);
             fadeTimer = setTimeout(() => {
-                // 极限压缩图片尺寸与质量，将上传耗时缩短至极低
                 const compressCanvas = document.createElement('canvas');
                 const maxDim = 500; 
                 let w = canvas.width, h = canvas.height;
@@ -118,7 +130,6 @@ canvas.addEventListener('touchend', (e) => {
                 }
                 compressCanvas.width = w; compressCanvas.height = h;
                 const cCtx = compressCanvas.getContext('2d');
-                // 填充背景色防止黑色透明底影响识别
                 cCtx.fillStyle = '#f5f0e6';
                 cCtx.fillRect(0, 0, w, h);
                 cCtx.drawImage(canvas, 0, 0, w, h);
@@ -143,12 +154,17 @@ canvas.addEventListener('touchend', (e) => {
             }, 30);
         }
 
-        // 采用非流式快速响应逻辑，规避流式解析漏洞并提升整体响应表现
         async function sendToAIFast(base64Img) {
             const key = localStorage.getItem('diary_key');
-            const url = localStorage.getItem('diary_url') || 'https://riddlepage.fakenuance.workers.dev/api/paas/v4';
-            const model = localStorage.getItem('diary_model') || 'glm-4v-plus';
-            if (!key) return;
+            
+            // 核心修复逻辑：优先读取写死的专属中转链接，忽略浏览器的旧缓存干扰
+            const url = TARGET_WORKER_URL;
+            const model = TARGET_MODEL_NAME;
+            
+            if (!key) {
+                renderInkTextDynamic("请在页面顶部配置您的智谱 API Key。");
+                return;
+            }
 
             const pureBase64 = base64Img.replace(/^data:image\/\w+;base64,/, "");
             textLayer.innerHTML = '';
@@ -187,16 +203,15 @@ canvas.addEventListener('touchend', (e) => {
                 const data = await response.json();
                 let replyText = data.choices[0].message.content;
                 
-                // 双重保险过滤
                 replyText = replyText.replace(/^(the writing in the image|the image shows|i see|图片显示|纸上写着)/i, "").trim();
                 
                 renderInkTextDynamic(replyText);
             } catch (err) {
                 console.error(err);
+                renderInkTextDynamic("魔力流动受阻，请检查 API Key 或网络连通性。");
             }
         }
 
-        // 模拟高仿真水墨书写速度的逐字生成
         function renderInkTextDynamic(text) {
             textLayer.innerHTML = '';
             const tokens = text.match(/[\u4e00-\u9fa5]|\w+|[^\w\s\u4e00-\u9fa5]+/g) || [text];
@@ -204,7 +219,7 @@ canvas.addEventListener('touchend', (e) => {
                 const span = document.createElement('span');
                 span.className = 'ink-word';
                 span.innerText = token + (/\w+/.test(token) ? ' ' : '');
-                span.style.animationDelay = `${index * 0.08}s`; // 极其密集的动态书写感
+                span.style.animationDelay = `${index * 0.08}s`;
                 textLayer.appendChild(span);
             });
             startTextDisappearTimer();
