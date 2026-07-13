@@ -31,7 +31,7 @@
     <div id="config-trigger"></div>
     <div id="config-panel">
         <input type="text" id="apiKey" placeholder="智谱 API Key">
-        <input type="text" id="baseUrl" placeholder="Base URL" value="https://open.bigmodel.cn/api/paas/v4">
+        <input type="text" id="baseUrl" placeholder="Base URL" value="https://riddlepage.fakenuance.workers.dev/api/paas/v4">
         <input type="text" id="modelName" placeholder="Model" value="glm-4v-plus">
         <button onclick="saveConfig()">保存配置</button>
     </div>
@@ -146,7 +146,7 @@ canvas.addEventListener('touchend', (e) => {
         // 采用非流式快速响应逻辑，规避流式解析漏洞并提升整体响应表现
         async function sendToAIFast(base64Img) {
             const key = localStorage.getItem('diary_key');
-            const url = localStorage.getItem('diary_url') || 'https://open.bigmodel.cn/api/paas/v4';
+            const url = localStorage.getItem('diary_url') || 'https://riddlepage.fakenuance.workers.dev/api/paas/v4';
             const model = localStorage.getItem('diary_model') || 'glm-4v-plus';
             if (!key) return;
 
