@@ -9,7 +9,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400..700&family=Ma+Shan+Zheng&family=La+Belle+Aurore&display=swap" rel="stylesheet">
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body, html { width: 100%; height: 100%; overflow: hidden; background-color: #f5f0e6; font-family: 'Caveat', 'La Belle Aurore', 'Ma Shan Zheng', 'Kaiti', 'STKaiti', cursive; }
+        body, html { width: 100%; height: 100%; overflow: hidden; background-color: #f5f0e6; font-family: 'Caveat', 'La Belle Aurore', 'Ma Shan Zheng', 'Kaiti', 'STKaiti', cursive; touch-action: none;}
         
         #config-panel { position: fixed; top: -100px; left: 0; width: 100%; background: rgba(40, 40, 40, 0.95); color: #fff; padding: 15px; transition: top 0.3s; z-index: 100; display: flex; gap: 10px; justify-content: center; align-items: center; }
         #config-panel input, #config-panel button { padding: 8px; border: 1px solid #555; background: #222; color: #fff; border-radius: 4px; }
@@ -89,9 +89,21 @@
         canvas.addEventListener('mousedown', startDraw);
         canvas.addEventListener('mousemove', draw);
         canvas.addEventListener('mouseup', endDraw);
-        canvas.addEventListener('touchstart', startDraw);
-        canvas.addEventListener('touchmove', draw);
-        canvas.addEventListener('touchend', endDraw);
+        // 锁定页面滚动
+canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault(); 
+    startDraw(e);
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault(); 
+    draw(e);
+}, { passive: false });
+
+canvas.addEventListener('touchend', (e) => {
+    e.preventDefault();
+    endDraw();
+}, { passive: false });
 
         function resetFadeTimer() {
             clearTimeout(fadeTimer);
@@ -131,7 +143,7 @@
             }, 30);
         }
 
-        // 采用极致优化后的非流式快速响应逻辑，规避流式解析漏洞并提升整体响应表现
+        // 采用非流式快速响应逻辑，规避流式解析漏洞并提升整体响应表现
         async function sendToAIFast(base64Img) {
             const key = localStorage.getItem('diary_key');
             const url = localStorage.getItem('diary_url') || 'https://open.bigmodel.cn/api/paas/v4';
@@ -175,7 +187,7 @@
                 const data = await response.json();
                 let replyText = data.choices[0].message.content;
                 
-                // 双重保险过滤任何死板格式
+                // 双重保险过滤
                 replyText = replyText.replace(/^(the writing in the image|the image shows|i see|图片显示|纸上写着)/i, "").trim();
                 
                 renderInkTextDynamic(replyText);
