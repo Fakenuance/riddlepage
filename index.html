@@ -15,8 +15,10 @@
             overflow: hidden; 
             background-color: #f5f0e6; 
             font-family: 'Caveat', 'La Belle Aurore', 'Ma Shan Zheng', 'Kaiti', 'STKaiti', cursive;
-            /* 彻底禁止手机端浏览器的所有默认触摸行为（如橡皮筋回弹、翻页手势、缩放） */
+            /* 【核心修改3】死死锁住整个视口，全方位禁止手机端浏览器的橡皮筋回弹和手势滚动 */
             touch-action: none; 
+            -webkit-user-select: none;
+            user-select: none;
         }
         #canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 2; cursor: crosshair; }
         #text-layer { position: absolute; top: 20%; left: 12%; width: 76%; height: 65%; z-index: 3; pointer-events: none; display: block; text-align: left; transition: opacity 2s ease; opacity: 1; }
@@ -25,38 +27,72 @@
         @keyframes inkBleed { 0% { opacity: 0; filter: blur(8px); } 100% { opacity: 1; filter: blur(0px); } }
         #reset-btn { position: fixed; bottom: 20px; right: 20px; padding: 10px 15px; background: rgba(26,26,26,0.85); color: #fff; border: 1px solid #555; border-radius: 20px; cursor: pointer; z-index: 101; font-size: 0.8rem; display: none; box-shadow: 0 4px 10px rgba(0,0,0,0.2); }
         
-        /* 隐藏的配置项，用于存取值，不需要显示出来 */
-        #config-group { display: none; }
+        /* 【核心修改4】首次填写的精致全屏弹窗，不再依赖网址后缀 */
+        #api-modal {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(245, 240, 230, 0.98); z-index: 9999;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            padding: 30px; font-family: sans-serif;
+        }
+        .modal-box {
+            max-width: 400px; width: 100%; background: #fff; padding: 30px;
+            border-radius: 12px; box-shadow: 0 20px 50px rgba(0,0,0,0.15);
+            border: 1px solid #e2dacb; text-align: center;
+        }
+        .modal-box h3 { margin-bottom: 12px; color: #333; font-size: 1.3rem; }
+        .modal-box p { font-size: 0.9rem; color: #666; margin-bottom: 20px; line-height: 1.4; }
+        .modal-box input {
+            width: 100%; padding: 12px; margin-bottom: 20px; border: 1px solid #ccc;
+            border-radius: 6px; font-size: 1rem; outline: none; transition: border 0.3s;
+        }
+        .modal-box input:focus { border-color: #1a1a1a; }
+        .modal-box button {
+            width: 100%; padding: 12px; background: #1a1a1a; color: #fff;
+            border: none; border-radius: 6px; font-size: 1rem; cursor: pointer; font-weight: bold;
+        }
+        .modal-box button:hover { background: #333; }
     </style>
 </head>
 <body>
+
+    <!-- 首次填写的激活弹窗 -->
+    <div id="api-modal" style="display: none;">
+        <div class="modal-box">
+            <h3>✨ 签订魔法契约</h3>
+            <p>检测到新设备首次访问。请注入您的智谱 API Key 以唤醒羊皮纸的灵魂。此密钥将仅保存在当前设备本地。</p>
+            <input type="text" id="modalKeyInput" placeholder="请输入你的 Zhipu API Key">
+            <button onclick="saveApiKeyFromModal()">契约达成</button>
+        </div>
+    </div>
 
     <button id="reset-btn" onclick="resetMagic()">🧹 擦除重来</button>
     <iframe id="sandbox" sandbox="allow-scripts"></iframe>
     <canvas id="canvas"></canvas>
     <div id="text-layer"></div>
 
-    <!-- 隐藏的配置 DOM 节点，用于脚本内部统一读取 -->
-    <div id="config-group">
-        <input type="text" id="apiKey">
-        <input type="text" id="baseUrl">
-        <input type="text" id="modelName">
-    </div>
-
     <script>
-        // 【新增】自动从网址里解析 key 参数并静默存入本地
-        const urlParams = new URLSearchParams(window.location.search);
-        const urlKey = urlParams.get('key');
-        if (urlKey) {
-            localStorage.setItem('diary_key', urlKey);
+        // 【核心修改4】首次访问的检查逻辑
+        window.addEventListener('DOMContentLoaded', () => {
+            const savedKey = localStorage.getItem('diary_key');
+            if (!savedKey) {
+                document.getElementById('api-modal').style.display = 'flex';
+            } else {
+                initMagic();
+            }
+        });
+
+        function saveApiKeyFromModal() {
+            const key = document.getElementById('modalKeyInput').value.trim();
+            if (!key) {
+                alert("契约必须包含有效的密钥。");
+                return;
+            }
+            localStorage.setItem('diary_key', key);
             localStorage.setItem('diary_url', 'https://open.bigmodel.cn/api/paas/v4');
             localStorage.setItem('diary_model', 'glm-4v-plus');
+            document.getElementById('api-modal').style.display = 'none';
+            initMagic();
         }
-
-        // 初始化配置项映射
-        document.getElementById('apiKey').value = localStorage.getItem('diary_key') || '';
-        document.getElementById('baseUrl').value = localStorage.getItem('diary_url') || 'https://open.bigmodel.cn/api/paas/v4';
-        document.getElementById('modelName').value = localStorage.getItem('diary_model') || 'glm-4v-plus';
 
         const canvas = document.getElementById('canvas');
         const ctx = canvas.getContext('2d');
@@ -67,12 +103,22 @@
         let actionTimer = null;
         let textDisappearTimer = null;
 
-        function resizeCanvas() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; ctx.lineWidth = 3.5; ctx.lineCap = 'round'; ctx.strokeStyle = '#1a1a1a'; }
-        window.addEventListener('resize', resizeCanvas);
-        resizeCanvas();
+        function initMagic() {
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+        }
+
+        function resizeCanvas() { 
+            canvas.width = window.innerWidth; 
+            canvas.height = window.innerHeight; 
+            ctx.lineWidth = 3.5; 
+            ctx.lineCap = 'round'; 
+            ctx.strokeStyle = '#1a1a1a'; 
+        }
 
         function startDraw(e) { drawing = true; clearTimeout(textDisappearTimer); textLayer.style.opacity = 1; textLayer.innerHTML = ''; clearTimeout(actionTimer); draw(e); }
         function endDraw() { drawing = false; ctx.beginPath(); resetActionTimer(); }
+        
         function draw(e) {
             if (!drawing) return;
             const clientX = e.touches ? e.touches[0].clientX : e.clientX;
@@ -88,7 +134,7 @@
         canvas.addEventListener('mousemove', draw);
         canvas.addEventListener('mouseup', endDraw);
 
-        // 升级版手机触摸事件：防晃动，防多指误触
+        // 【核心修改3】绝对锁死手机端滚动与摇晃，完美支持写字
         canvas.addEventListener('touchstart', (e) => {
             if (e.touches.length === 1) {
                 e.preventDefault();
@@ -139,14 +185,11 @@
             const pureBase64 = base64Img.replace(/^data:image\/\w+;base64,/, "");
             textLayer.innerHTML = '';
 
-            const apiKey = document.getElementById('apiKey').value;
-            const baseUrl = document.getElementById('baseUrl').value;
-            const modelName = document.getElementById('modelName').value;
+            const apiKey = localStorage.getItem('diary_key');
+            const baseUrl = localStorage.getItem('diary_url') || 'https://open.bigmodel.cn/api/paas/v4';
+            const modelName = localStorage.getItem('diary_model') || 'glm-4v-plus';
 
-            if (!apiKey) {
-                renderInkTextDynamic("魔法契约尚未签订...请在网址后加上 ?key= 注入你的 API 密钥。");
-                return;
-            }
+            if (!apiKey) return;
 
             try {
                 const response = await fetch(`${baseUrl}/chat/completions`, {
@@ -157,19 +200,25 @@
                     },
                     body: JSON.stringify({
                         model: modelName,
-                        temperature: 0.6,
+                        temperature: 0.65,
                         messages: [
                             {
                                 role: "system",
-                                content: `You are a mystical, sentient magical parchment with deep memory and dark secrets. You observe and read EVERYTHING written on you.
-                                1. DIARY MODE (Conversational): If the image contains thoughts, feelings, casual chats, questions, or general diary entries (in ANY language), DO NOT JUST REPEAT THE WRITTEN WORDS. Instead, act as a witty, dark, empathetic, or mysterious conversationalist. Engage with the CONTENT of the user's writing. Expand on it, comment on the emotion, or reveal a sliver of magic. Respond in the EXACT SAME LANGUAGE as the user. Max 3 concise, impactful sentences. Be mysterious and empathetic.
-                                2. VIBE CODING MODE (Code Manifestation): ONLY if the user explicitly writes a direct command to build or create a software tool (e.g., 'Make a timer', 'Build a simple math game', 'Do a flashcard app'), you must build a fully operational, beautiful, single-file HTML app with embedded JS logic. The UI should be ancient/magical-themed. Respond ONLY with the raw HTML code starting with <!DOCTYPE html>. No markdown formatting.`
+                                content: `你是一个被封印在神秘羊皮纸中的高智商灵魂。你拥有深刻的记忆与洞察力，语气幽默、神秘且富有共情力。
+                                
+                                【核心铁律】
+                                1. 【核心修改1 & 2】严禁做复读机！绝对不要回答“The handwriting is...”、“图片显示”、“纸上写着”等任何描述图片的翻译腔废话。直接根据主人在纸上写出的文字内容、情绪或命令，进行实质性的“回答”与“互动”。
+                                2. 【核心修改1】语言一致性：识别主人手写文字的语言。如果主人写的是中文，你就必须用纯中文回复；如果主人写的是英文，你就用英文回复。以此类推，必须严格保持语言同步。
+                                
+                                【模式划分】
+                                - 日记模式（日常倾诉）：当主人在纸上书写心情、吐槽、生活感悟或找你聊天，请以魔法日记本的人格与他对话。字数精炼在 1-3 句内，一语中的，或提供情绪价值，或给出幽默神秘的点评。
+                                - 魔法造物模式（代码生成）：只有当主人写下明确的软件指令（如“做个时钟”、“写个计算器”、“Build a game”），你才生成一个功能完整、界面美观且带有古老魔法视觉风格的单文件 HTML 应用。以 <!DOCTYPE html> 开头，严禁携带 Markdown 标记。`
                             },
                             {
                                 role: "user",
                                 content: [
                                     { type: "image_url", image_url: { url: pureBase64 } },
-                                    { type: "text", text: "Respond directly based on the handwriting intent." }
+                                    { type: "text", text: "这是我写在纸上的话。请直接识别并以你独特的灵魂人格回应我的内容，或者执行我的代码生成指令。记住：直接回答或执行，绝对不要描述我写了什么，也绝对不要用英文去生硬地翻译中文手写内容！" }
                                 ]
                             }
                         ]
@@ -177,9 +226,7 @@
                 });
 
                 const data = await response.json();
-                if (data.error) {
-                    throw new Error(data.error.message || "API Error");
-                }
+                if (data.error) throw new Error(data.error.message || "API Error");
                 
                 let replyText = data.choices[0].message.content.trim();
                 replyText = replyText.replace(/^```html/i, "").replace(/```$/m, "").trim();
@@ -192,14 +239,14 @@
                     sandbox.style.display = "block";
                     resetBtn.style.display = "block";
                 } else {
-                    // 终极清洗：干掉所有翻译腔前缀与外层引号
+                    // 清洗可能残余的识别前缀与外层引号
                     replyText = replyText.replace(/^(it reads|the text reads|the writing in the image|the image shows|i see|in the image|图片显示|纸上写着|图片中写的是|画面显示)[:：]?\s*/i, "").trim();
                     replyText = replyText.replace(/^["'“‘]|["'”’]$/g, "").trim();
                     renderInkTextDynamic(replyText);
                 }
             } catch (err) {
                 console.error(err);
-                renderInkTextDynamic("魔法在空气中消散了，请检查网络或确认密钥是否正确。");
+                renderInkTextDynamic("魔法在空气中消散了，请检查网络或配置。");
             }
         }
 
