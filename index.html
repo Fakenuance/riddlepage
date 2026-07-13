@@ -175,14 +175,17 @@
                 const data = await response.json();
                 let replyText = data.choices[0].message.content;
                 
-                // 双重保险过滤任何死板格式
-                replyText = replyText.replace(/^(the writing in the image|the image shows|i see|图片显示|纸上写着)/i, "").trim();
+                // 终极过滤：把所有多模态模型常见的“翻译腔/描述腔”前缀彻底杀掉
+        replyText = replyText.replace(/^(it reads|the text reads|the writing in the image|the image shows|i see|in the image|图片显示|纸上写着|图片中写的是|画面显示)[:：]?\s*/i, "").trim();
+
+        // 如果过滤后开头还残留有引号，一并去掉
+        replyText = replyText.replace(/^["'“‘]|["'”’]$/g, "").trim();
                 
-                renderInkTextDynamic(replyText);
-            } catch (err) {
-                console.error(err);
-            }
-        }
+        renderInkTextDynamic(replyText);
+    } catch (err) {
+        console.error(err);
+    }
+}
 
         // 模拟高仿真水墨书写速度的逐字生成
         function renderInkTextDynamic(text) {
