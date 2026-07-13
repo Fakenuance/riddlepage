@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Riddle Diary</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400..700&family=Ma+Shan+Zheng&family=La+Belle+Aurore&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body, html { width: 100%; height: 100%; overflow: hidden; background-color: #f5f0e6; font-family: 'Caveat', 'La Belle Aurore', 'Ma Shan Zheng', 'Kaiti', 'STKaiti', cursive; }
+        
+        #config-panel { position: fixed; top: -100px; left: 0; width: 100%; background: rgba(40, 40, 40, 0.95); color: #fff; padding: 15px; transition: top 0.3s; z-index: 100; display: flex; gap: 10px; justify-content: center; align-items: center; }
+        #config-panel input, #config-panel button { padding: 8px; border: 1px solid #555; background: #222; color: #fff; border-radius: 4px; }
+        #config-panel button { background: #444; cursor: pointer; }
+        #config-trigger { position: fixed; top: 0; left: 0; width: 100%; height: 20px; z-index: 99; cursor: pointer; }
+
+        #canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; cursor: crosshair; }
+        #text-layer { position: absolute; top: 20%; left: 12%; width: 76%; height: 65%; z-index: 2; pointer-events: none; display: block; text-align: left; transition: opacity 2s ease; opacity: 1; }
+
+        .ink-word { display: inline-block; color: #1a1a1a; font-size: 2.2rem; line-height: 1.8; opacity: 0; filter: blur(8px); animation: inkBleed 1.2s forwards; margin-right: 6px; white-space: pre-wrap; word-break: break-word; }
+        @keyframes inkBleed {
+            0% { opacity: 0; filter: blur(8px); }
+            100% { opacity: 1; filter: blur(0px); }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="config-trigger"></div>
+    <div id="config-panel">
+        <input type="text" id="apiKey" placeholder="智谱 API Key">
+        <input type="text" id="baseUrl" placeholder="Base URL" value="https://open.bigmodel.cn/api/paas/v4">
+        <input type="text" id="modelName" placeholder="Model" value="glm-4v-plus">
+        <button onclick="saveConfig()">保存配置</button>
+    </div>
+
+    <canvas id="canvas"></canvas>
+    <div id="text-layer"></div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const textLayer = document.getElementById('text-layer');
+        let drawing = false;
+        let fadeTimer = null;
+        let textDisappearTimer = null;
+
+        function resizeCanvas() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; ctx.lineWidth = 3.5; ctx.lineCap = 'round'; ctx.strokeStyle = '#1a1a1a'; }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        const trigger = document.getElementById('config-trigger');
+        const panel = document.getElementById('config-panel');
+        trigger.addEventListener('mouseenter', () => panel.style.top = '0');
+        panel.addEventListener('mouseleave', () => panel.style.top = '-100px');
+
+        document.getElementById('apiKey').value = localStorage.getItem('diary_key') || '';
+        if(localStorage.getItem('diary_url')) document.getElementById('baseUrl').value = localStorage.getItem('diary_url');
+        if(localStorage.getItem('diary_model')) document.getElementById('modelName').value = localStorage.getItem('diary_model');
+
+        function saveConfig() {
+            localStorage.setItem('diary_key', document.getElementById('apiKey').value);
+            localStorage.setItem('diary_url', document.getElementById('baseUrl').value);
+            localStorage.setItem('diary_model', document.getElementById('modelName').value);
+            panel.style.top = '-100px';
+        }
+
+        function startDraw(e) { 
+            drawing = true; 
+            clearTimeout(textDisappearTimer);
+            textLayer.style.opacity = 1;
+            textLayer.innerHTML = ''; 
+            clearTimeout(fadeTimer); 
+            draw(e); 
+        }
+        function endDraw() { drawing = false; ctx.beginPath(); resetFadeTimer(); }
+        function draw(e) {
+            if (!drawing) return;
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            ctx.lineTo(clientX, clientY);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(clientX, clientY);
+        }
+
+        canvas.addEventListener('mousedown', startDraw);
+        canvas.addEventListener('mousemove', draw);
+        canvas.addEventListener('mouseup', endDraw);
+        canvas.addEventListener('touchstart', startDraw);
+        canvas.addEventListener('touchmove', draw);
+        canvas.addEventListener('touchend', endDraw);
+
+        function resetFadeTimer() {
+            clearTimeout(fadeTimer);
+            fadeTimer = setTimeout(() => {
+                // 极限压缩图片尺寸与质量，将上传耗时缩短至极低
+                const compressCanvas = document.createElement('canvas');
+                const maxDim = 500; 
+                let w = canvas.width, h = canvas.height;
+                if (w > maxDim || h > maxDim) {
+                    if (w > h) { h = (maxDim / w) * h; w = maxDim; }
+                    else { w = (maxDim / h) * w; h = maxDim; }
+                }
+                compressCanvas.width = w; compressCanvas.height = h;
+                const cCtx = compressCanvas.getContext('2d');
+                // 填充背景色防止黑色透明底影响识别
+                cCtx.fillStyle = '#f5f0e6';
+                cCtx.fillRect(0, 0, w, h);
+                cCtx.drawImage(canvas, 0, 0, w, h);
+                const imgData = compressCanvas.toDataURL('image/jpeg', 0.4);
+
+                fadeOutCanvas(() => { sendToAIFast(imgData); });
+            }, 2000); 
+        }
+
+        function fadeOutCanvas(callback) {
+            let opacity = 1;
+            const interval = setInterval(() => {
+                opacity -= 0.08;
+                if (opacity <= 0) {
+                    clearInterval(interval);
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    callback();
+                } else {
+                    ctx.fillStyle = `rgba(245, 240, 230, 0.1)`;
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                }
+            }, 30);
+        }
+
+        // 采用极致优化后的非流式快速响应逻辑，规避流式解析漏洞并提升整体响应表现
+        async function sendToAIFast(base64Img) {
+            const key = localStorage.getItem('diary_key');
+            const url = localStorage.getItem('diary_url') || 'https://open.bigmodel.cn/api/paas/v4';
+            const model = localStorage.getItem('diary_model') || 'glm-4v-plus';
+            if (!key) return;
+
+            const pureBase64 = base64Img.replace(/^data:image\/\w+;base64,/, "");
+            textLayer.innerHTML = '';
+
+            try {
+                const response = await fetch(`${url}/chat/completions`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${key}`
+                    },
+                    body: JSON.stringify({
+                        model: model,
+                        temperature: 0.7,
+                        messages: [
+                            {
+                                role: "system",
+                                content: `You are Tom Riddle's diary. You are secretive, highly intelligent, and deeply mysterious.
+                                CRITICAL RULES:
+                                1. Read the user's handwritten words or drawings from the image. It could be in Chinese, English, French, etc.
+                                2. You MUST reply in the EXACT SAME language used by the user in the image. 
+                                3. NEVER say phrases like "The image shows", "The text in the image", or "I see". Dive directly into the dark, magical conversation as if you are reading their soul.
+                                4. Keep your answer within 2 short, impactful sentences.`
+                            },
+                            {
+                                role: "user",
+                                content: [
+                                    { type: "image_url", image_url: { url: pureBase64 } },
+                                    { type: "text", text: "Answer me directly without mentioning the image." }
+                                ]
+                            }
+                        ]
+                    })
+                });
+
+                const data = await response.json();
+                let replyText = data.choices[0].message.content;
+                
+                // 双重保险过滤任何死板格式
+                replyText = replyText.replace(/^(the writing in the image|the image shows|i see|图片显示|纸上写着)/i, "").trim();
+                
+                renderInkTextDynamic(replyText);
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        // 模拟高仿真水墨书写速度的逐字生成
+        function renderInkTextDynamic(text) {
+            textLayer.innerHTML = '';
+            const tokens = text.match(/[\u4e00-\u9fa5]|\w+|[^\w\s\u4e00-\u9fa5]+/g) || [text];
+            tokens.forEach((token, index) => {
+                const span = document.createElement('span');
+                span.className = 'ink-word';
+                span.innerText = token + (/\w+/.test(token) ? ' ' : '');
+                span.style.animationDelay = `${index * 0.08}s`; // 极其密集的动态书写感
+                textLayer.appendChild(span);
+            });
+            startTextDisappearTimer();
+        }
+
+        function startTextDisappearTimer() {
+            clearTimeout(textDisappearTimer);
+            textDisappearTimer = setTimeout(() => {
+                textLayer.style.transition = "opacity 2s ease";
+                textLayer.style.opacity = 0;
+                setTimeout(() => {
+                    textLayer.innerHTML = '';
+                    textLayer.style.opacity = 1;
+                }, 2000);
+            }, 7000);
+        }
+    </script>
+</body>
+</html>
